@@ -1,0 +1,133 @@
+SET SERVEROUTPUT ON;
+
+CREATE OR REPLACE PROCEDURE kpi_ventas_mensuales_v2 AS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('KPI 1: Ventas mensuales');
+  FOR r IN (
+    SELECT TO_CHAR(fecha, 'YYYY-MM') AS mes, SUM(total) AS total_ventas
+    FROM venta
+    GROUP BY TO_CHAR(fecha, 'YYYY-MM')
+    ORDER BY mes
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE('Mes: ' || r.mes || ' | Total ventas: $' || TO_CHAR(r.total_ventas, '999G999G999'));
+  END LOOP;
+END;
+/
+
+CREATE OR REPLACE PROCEDURE kpi_rentabilidad_videojuego_v1 AS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('KPI 2: Rentabilidad por videojuego');
+  FOR r IN (
+    SELECT v.titulo,
+           ROUND(((AVG(v.precio) - AVG(dc.costo_unitario)) / AVG(dc.costo_unitario)) * 100, 2) AS rentabilidad_pct
+    FROM videojuego v
+    JOIN detallecompra dc ON v.id_videojuego = dc.id_videojuego
+    GROUP BY v.titulo
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE('Videojuego: ' || r.titulo || ' | Rentabilidad: ' || r.rentabilidad_pct || '%');
+  END LOOP;
+END;
+/
+
+CREATE OR REPLACE PROCEDURE kpi_ventas_por_empleado_v1 AS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('KPI 3: Ventas por empleado');
+  FOR r IN (
+    SELECT e.nombre AS empleado, COUNT(v.id_venta) AS cantidad_ventas, SUM(v.total) AS total_vendido
+    FROM venta v
+    JOIN empleado e ON v.id_empleado = e.id_empleado
+    GROUP BY e.nombre
+    ORDER BY total_vendido DESC
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE('Empleado: ' || r.empleado || ' | Ventas: ' || r.cantidad_ventas || ' | Total: $' || r.total_vendido);
+  END LOOP;
+END;
+/
+
+CREATE OR REPLACE PROCEDURE kpi_ventas_por_pais_v1 AS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('KPI 4: Ventas por país');
+  FOR r IN (
+    SELECT c.pais, SUM(v.total) AS total_ventas
+    FROM venta v
+    JOIN cliente c ON v.id_cliente = c.id_cliente
+    GROUP BY c.pais
+    ORDER BY total_ventas DESC
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE('País: ' || r.pais || ' | Total ventas: $' || r.total_ventas);
+  END LOOP;
+END;
+/
+
+CREATE OR REPLACE PROCEDURE kpi_videojuegos_mas_vendidos_v1 AS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('KPI 5: Videojuegos más vendidos');
+  FOR r IN (
+    SELECT vj.titulo, SUM(dv.cantidad) AS unidades_vendidas, SUM(dv.subtotal) AS total_generado
+    FROM detalleventa dv
+    JOIN videojuego vj ON dv.id_videojuego = vj.id_videojuego
+    GROUP BY vj.titulo
+    ORDER BY unidades_vendidas DESC
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE('Juego: ' || r.titulo || ' | Unidades: ' || r.unidades_vendidas || ' | Total: $' || r.total_generado);
+  END LOOP;
+END;
+/
+
+CREATE OR REPLACE PROCEDURE kpi_cumplimiento_proveedores_v1 AS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('KPI 6: Cumplimiento de proveedores');
+  FOR r IN (
+    SELECT p.nombre AS proveedor,
+           COUNT(*) AS total_entregas,
+           SUM(CASE WHEN c.entrega_a_tiempo = 'S' THEN 1 ELSE 0 END) AS entregas_a_tiempo,
+           ROUND((SUM(CASE WHEN c.entrega_a_tiempo = 'S' THEN 1 ELSE 0 END) / COUNT(*)) * 100, 2) AS porcentaje_cumplimiento
+    FROM proveedor p
+    JOIN compra c ON p.id_proveedor = c.id_proveedor
+    GROUP BY p.nombre
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE('Proveedor: ' || r.proveedor || 
+                         ' | Total entregas: ' || r.total_entregas ||
+                         ' | A tiempo: ' || r.entregas_a_tiempo ||
+                         ' | Cumplimiento: ' || r.porcentaje_cumplimiento || '%');
+  END LOOP;
+END;
+/
+
+CREATE OR REPLACE PROCEDURE kpi_stock_por_sucursal_v1 AS
+BEGIN
+  DBMS_OUTPUT.PUT_LINE('KPI 7: Stock por sucursal');
+  FOR r IN (
+    SELECT s.nombre AS sucursal, v.titulo, i.stock
+    FROM inventariosucursal i
+    JOIN sucursal s ON i.id_sucursal = s.id_sucursal
+    JOIN videojuego v ON i.id_videojuego = v.id_videojuego
+    ORDER BY s.nombre, v.titulo
+  ) LOOP
+    DBMS_OUTPUT.PUT_LINE('Sucursal: ' || r.sucursal || ' | Juego: ' || r.titulo || ' | Stock: ' || r.stock);
+  END LOOP;
+END;
+/
+
+
+EXEC kpi_ventas_mensuales_v2;
+EXEC kpi_rentabilidad_videojuego_v1;
+EXEC kpi_ventas_por_empleado_v1;
+EXEC kpi_ventas_por_pais_v1;
+EXEC kpi_videojuegos_mas_vendidos_v1;
+EXEC kpi_cumplimiento_proveedores_v1;
+EXEC kpi_stock_por_sucursal_v1;
+
+
+
+CREATE OR REPLACE TRIGGER system.trg_actualizar_total
+AFTER INSERT OR UPDATE OR DELETE ON system.detalleventa
+FOR EACH ROW
+BEGIN
+  UPDATE system.venta
+  SET total = (SELECT NVL(SUM(subtotal), 0)
+               FROM system.detalleventa
+               WHERE id_venta = :NEW.id_venta)
+  WHERE id_venta = :NEW.id_venta;
+END;
+/
